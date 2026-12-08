@@ -1,0 +1,12 @@
+[project]
+name = "shoplearn"
+version = "1.0.0"
+description = "Lab 08: a Q-learning shop manager that checkpoints and resumes"
+requires-python = ">=3.12"
+dependencies = ["numpy==2.5.5"]
+
+[tool.pytest.ini_options]
+# The package and lab08_core.py live at the repository root; run pytest from there.
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-ra"

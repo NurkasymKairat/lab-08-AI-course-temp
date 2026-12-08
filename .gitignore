@@ -4,3 +4,8 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .DS_Store
+
+# shoplearn checkpoints and scratch output
+*.ckpt.json
+*.ckpt.json.tmp*
+checkpoints/
