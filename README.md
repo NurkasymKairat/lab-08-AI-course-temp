@@ -31,7 +31,7 @@ shortened here):
 
 ```json
 {"days_trained": 3000, "fee": 200, "seed": 0, "score": 5432.083278649932,
- "optimum": 6065.478214693592, "regret": 633.39493604366,
+ "optimum": 6065.478214693591, "regret": 633.3949360436591,
  "policy": [5, 6, 0, 0, 3, 0, 0, 0, 0, 0, 0], "policy_rule": "irregular",
  "q_sha256": "4f2ac755e264f344c307850fb76e1e3117f0dba68d107bd7dea6d772be812180", ...}
 ```

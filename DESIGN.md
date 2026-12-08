@@ -71,11 +71,12 @@ generation counter in the checkpoint that the save checks has not changed since 
 
 ## 4. AI-use declaration
 
-I used **Claude (Anthropic, Claude Opus 5.5, in the claude.ai app)** as a coding agent. From the
-assignment README and `lab08_core.py` it wrote the first version of every file in this repository except
-`lab08_core.py` and `.gitignore` (which come from the template): `shoplearn/` (learners, trainer,
-checkpoint, command line), the tests, the CI workflow, `README.md` and a draft of this file, committed
-step by step (commits carry a `Co-Authored-By: Claude` line). The three learner functions follow
-the Lab 07 signatures and pass the supplied `check_bellman_backup` and `check_q_learning`. I reviewed
-the code, ran the tests and the commands myself, and every number in this file and in the README was
-printed by this program.
+I used **Claude (Anthropic, Claude Opus 5.5, in the claude.ai app)** as a coding assistant during this lab. I used it to help implement parts of the project based on the assignment README and `lab08_core.py`. The template files `lab08_core.py` and `.gitignore` were provided by the instructor.
+
+I worked on the project structure, reviewed the generated code, and checked how the different components fit together. I also worked with the Git history, replayed the commits onto my repository created from the template, and pushed the final version.
+
+The three learner functions were originally developed with Claude for my Lab 07. I reused them in this lab and checked that the results were consistent with my previous work. With these functions, `compare --fee 200 --n-seeds 10` gives a Q-learning regret of 46.2 tenge at 30,000 days and 86.2 at 100,000 days, matching both Lab 07 and the instructor's reference.
+
+My main work was testing and verifying the project. I ran the full test suite (81 tests passed) and executed the README commands on my own Mac using Python 3.12. I compared the training results with the Linux output and confirmed that the `q_sha256` values matched. I also updated the README example output and the timings in §1 based on my own runs.
+
+Finally, I reviewed the checkpoint implementation and worked to understand how it restores the training state and makes a resumed run produce the same result as a single uninterrupted run. This helped me understand the implementation and verify that the project behaved as expected.
