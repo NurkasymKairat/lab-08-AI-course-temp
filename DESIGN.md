@@ -1,39 +1,81 @@
 # Design notes
 
-<!-- STUDENT: replace -->
-
-Replace the guidance below with your own text and **delete the line above**; a file that still carries it counts
-as not written. Short and specific beats long. Every number must be one your own program printed.
-
 ## 1. What the program remembers, and what it recomputes
-
-A table with one row per piece of information the program needs to continue or to answer `evaluate`:
 
 | Information | Saved in the checkpoint, or recomputed? | Why |
 |---|---|---|
-| | | |
+| Table Q (11 × 11) | Saved, legal entries as JSON floats, illegal ones as `null` | It is what was learned. `json` writes floats with `repr`, which reads back to the same double, so resuming is bit-exact. `null` keeps the file strict JSON; the legality mask turns it back into `-inf`. |
+| Visit count of every (state, action) pair | Saved | Sets the step size `alpha / (1 + n / half_life)` of the next update; without it the step sizes would restart at `alpha`. |
+| Shop state: stock, day of the 100-day episode, demand generator state | Saved (`InventoryEnv.get_state()`) | The next day's demand comes from the generator, and the episode cut (reset after day 100) depends on the day counter. |
+| Agent's exploration generator state | Saved (`bit_generator.state`) | Epsilon-greedy draws from it; re-seeding would repeat old exploration draws. |
+| Settings: fee, seed, alpha, half-life, epsilon | Saved | Needed to continue and to refuse a resume with different settings. |
+| Days trained in total | Saved | Reported by `evaluate`; also cross-checked against the visit counts and the episode day when loading. |
+| Current state `s` of the loop | Recomputed: it is the shop's stock | In `run_q_learning` the loop variable is always the environment's stock, so storing it twice would only add a way to disagree. |
+| Legality mask, `ShopParams` | Recomputed from the fee | Pure functions of the fee. |
+| Greedy policy, score, optimum, regret, `q_sha256` | Recomputed by `evaluate` | Cheap (about 0.1 s for the whole `evaluate` command) and derived from Q and the fee, so storing them could only make them stale. |
+| Format version and SHA-256 of the payload | Saved | To refuse files from another version and files that are truncated or edited but still parse. |
 
-Then: your program is deterministic, so you could save only the fee, the seed and the number of days and replay
-them. Why do you not? What would replaying cost, and what would break it?
+**Why not save only fee, seed and days and replay?** Replaying is correct (the program is
+deterministic) but it is not remembering: the cost grows with everything trained so far. On my machine
+training 200 000 days took 3.8 s, while resuming that checkpoint for one more day took 0.12 s in total
+and the file is 4 071 bytes whatever the number of days. Replay also breaks silently as soon as anything
+the replay depends on changes between sessions: a different numpy version whose generator stream or
+`choice` differs, an edited learner function, a fix in the loop. Then the "resumed" table is not the
+one that was trained and nothing reports it. A saved state is the learned table itself; the code
+only has to continue it.
 
 ## 2. Tools and storage
 
-For each of these: what you chose, one alternative you considered, and why you chose as you did.
-
-- Checkpoint format
-- Command line library
-- Test tool
-- Dependency pinning
-- CI
+- **Checkpoint format: JSON** (one file, format version + SHA-256 + payload). Alternative: NumPy
+  `.npz` (or pickle). JSON is readable in an editor, holds the generator states (Python dicts with
+  128-bit integers) without conversion, and its float round trip is exact. `.npz` would need a
+  second place for the generator states, and pickle executes code on load, which is wrong for a file
+  someone may hand you. Writing is atomic (temporary file, `fsync`, `os.replace`), so a crash during a
+  save leaves the previous checkpoint intact.
+- **Command line library: `argparse`** (standard library). Alternative: Click or Typer. argparse already
+  gives sub-commands, required options, per-argument type checks with a usage line and exit code 2,
+  and adds no dependency to pin.
+- **Test tool: pytest.** Alternative: `unittest`. Parametrised tests cover the many bad-argument and
+  split-point cases in a few lines, `tmp_path` gives every test its own directory, and `monkeypatch`
+  lets a test count `InventoryEnv.step` calls to prove that resuming does not replay.
+- **Dependency pinning: `requirements.txt`** with exact `==` versions (numpy 2.5.5, pytest 9.2.0) for a
+  fresh `venv` on Python 3.12. Alternative: uv with `uv.lock`. Two dependencies need no resolver; pip
+  and venv come with Python, so a grader needs nothing extra. `pyproject.toml` only holds the
+  project metadata and the pytest configuration.
+- **CI: GitHub Actions**, `.github/workflows/tests.yml`, on every push and pull request. Alternative:
+  GitLab CI, which would mean moving the repository. It runs the tests and the README commands on
+  Ubuntu and on macOS (the reference solution ran on Apple silicon), both on Python 3.12.
 
 ## 3. Failure behaviour
 
+All of these print one line on standard error, exit non-zero, show no traceback and do not write `--out`.
+
 | Failure | What the program does | Which test covers it |
 |---|---|---|
-| | | |
+| Checkpoint missing, or a directory | exit 1, "does not exist" / "is a directory" | `test_checkpoint.py::test_missing_file`, `test_directory_instead_of_file`; `test_cli.py::test_damaged_checkpoint[missing]` |
+| Checkpoint truncated, empty or binary | exit 1, "is damaged (not valid JSON …)" | `test_checkpoint.py::test_truncated_file`, `test_binary_garbage`; `test_cli.py::test_damaged_checkpoint` |
+| Valid JSON but not a checkpoint | exit 1, "is not a shoplearn checkpoint" | `test_checkpoint.py::test_other_json_file` |
+| Other format version | exit 1, "has format version 2; this program reads version 1" | `test_checkpoint.py::test_unknown_format_version`; `test_cli.py::test_damaged_checkpoint[version]` |
+| Edited contents | exit 1, "checksum does not match" | `test_checkpoint.py::test_edited_value_fails_the_checksum` |
+| Edited with a recomputed checksum but inconsistent (e.g. days ≠ sum of visits) | exit 1, "is damaged (…)" | `test_checkpoint.py::test_consistent_but_impossible_payload_is_refused` |
+| Missing argument / out of range / not a number / `nan` | exit 2, argparse usage line naming the argument | `test_cli.py::test_missing_argument`, `test_out_of_range_argument`, `test_compare_needs_two_seeds` |
+| Resume with a different fee, seed, alpha, half-life or epsilon | exit 1, "resume settings do not match …: --fee 100 but the checkpoint has 200" | `test_cli.py::test_resume_mismatch`, `test_resume_mismatch_leaves_the_checkpoint_untouched` |
+| `--out` cannot be written (missing directory, disk full) | exit 1, "cannot write checkpoint"; the old file is kept, no temporary file left | `test_checkpoint.py::test_save_into_missing_directory_fails_cleanly`, `test_failed_save_keeps_the_old_file`; `test_cli.py::test_unwritable_out` |
+| Unexpected exception | exit 1, "internal error: …" (traceback only with `SHOPLEARN_DEBUG=1`) | not tested (no known way to trigger it) |
 
-Name one failure your program does **not** handle, and what handling it would take.
+**Not handled: two sessions writing the same checkpoint at once.** Each save is atomic, but if two
+`train --resume run.json --out run.json` processes start from the same file, the one that finishes last
+wins and the other's days are lost without a message. Handling it would take a lock file taken before
+loading and held until the save (e.g. `fcntl.flock`, with a different mechanism on Windows), or a
+generation counter in the checkpoint that the save checks has not changed since the load.
 
 ## 4. AI-use declaration
 
-Which AI tools you used, for what, and which parts of the repository they produced. If you used none, say so.
+I used **Claude (Anthropic, Claude Opus 5.5, in the claude.ai app)** as a coding agent. From the
+assignment README and `lab08_core.py` it wrote the first version of every file in this repository except
+`lab08_core.py` and `.gitignore` (which come from the template): `shoplearn/` (learners, trainer,
+checkpoint, command line), the tests, the CI workflow, `README.md` and a draft of this file, committed
+step by step (commits carry a `Co-Authored-By: Claude` line). The three learner functions follow
+the Lab 07 signatures and pass the supplied `check_bellman_backup` and `check_q_learning`. I reviewed
+the code, ran the tests and the commands myself, and every number in this file and in the README was
+printed by this program.
